@@ -15,7 +15,7 @@ def get_worksheet():
     creds_info = json.loads(creds_raw)
     creds = Credentials.from_service_account_info(creds_info, scopes=SCOPES)
     client = gspread.authorize(creds)
-    return client.open_by_key(sheet_id).sheet1
+    return client.open_by_key(sheet_id).worksheet("Links")
 
 
 def pick_row(rows):
