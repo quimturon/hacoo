@@ -93,46 +93,92 @@ def fetch_image_bytes(creds, image_url: str):
     return resp.content
 
 
-def send_telegram(token, chat_id, caption, creds, image_url, thread_id=None):
-    base_payload = {
+def parse_image_urls(raw_value: str):
+    if not raw_value:
+        return []
+    parts = re.split(r"[\n,;]+", str(raw_value))
+    return [p.strip() for p in parts if p.strip()][:10]
+
+
+def send_text_message(token, chat_id, text, thread_id=None):
+    payload = {
         "chat_id": chat_id,
-        "caption": caption[:1024],
+        "text": text[:4096],
+        "disable_web_page_preview": False,
     }
     if thread_id:
-        base_payload["message_thread_id"] = int(thread_id)
+        payload["message_thread_id"] = int(thread_id)
 
-    image_bytes = None
-    if (image_url or "").strip():
+    resp = requests.post(
+        f"https://api.telegram.org/bot{token}/sendMessage",
+        json=payload,
+        timeout=30,
+    )
+    resp.raise_for_status()
+
+
+def send_telegram_post(token, chat_id, caption, creds, image_urls, thread_id=None):
+    media = []
+    files = {}
+
+    for idx, url in enumerate(image_urls):
         try:
-            image_bytes = fetch_image_bytes(creds, image_url)
+            img_bytes = fetch_image_bytes(creds, url)
         except Exception as exc:
-            print("Error baixant la imatge:", exc)
+            print(f"Error baixant la imatge ({url}):", exc)
+            continue
 
-    if image_bytes:
+        if not img_bytes:
+            continue
+
+        field_name = f"photo_{idx}"
+        files[field_name] = (f"image_{idx}.jpg", img_bytes)
+
+        item = {
+            "type": "photo",
+            "media": f"attach://{field_name}",
+        }
+        if not media:
+            item["caption"] = caption[:1024]
+        media.append(item)
+
+    if len(media) == 1:
+        payload = {
+            "chat_id": chat_id,
+            "caption": caption[:1024],
+        }
+        if thread_id:
+            payload["message_thread_id"] = int(thread_id)
+
         resp = requests.post(
             f"https://api.telegram.org/bot{token}/sendPhoto",
-            data=base_payload,
-            files={"photo": ("image.jpg", image_bytes)},
+            data=payload,
+            files={"photo": files["photo_0"]},
             timeout=30,
         )
         if resp.ok:
             return
         print("sendPhoto error:", resp.text)
 
-    msg_payload = {
-        "chat_id": chat_id,
-        "text": caption[:4096],
-        "disable_web_page_preview": False,
-    }
-    if thread_id:
-        msg_payload["message_thread_id"] = int(thread_id)
+    elif len(media) > 1:
+        payload = {
+            "chat_id": chat_id,
+            "media": json.dumps(media),
+        }
+        if thread_id:
+            payload["message_thread_id"] = int(thread_id)
 
-    resp = requests.post(
-        f"https://api.telegram.org/bot{token}/sendMessage",
-        json=msg_payload,
-        timeout=30,
-    )
-    resp.raise_for_status()
+        resp = requests.post(
+            f"https://api.telegram.org/bot{token}/sendMediaGroup",
+            data=payload,
+            files=files,
+            timeout=60,
+        )
+        if resp.ok:
+            return
+        print("sendMediaGroup error:", resp.text)
+
+    send_text_message(token, chat_id, caption, thread_id=thread_id)
 
 
 def main():
@@ -155,11 +201,20 @@ def main():
 
     for row_idx, row in picked_rows:
         url = str(row.get("url") or "").strip()
-        text = str(row.get("text") or "").strip()
-        image_url = str(row.get("imatge_url") or "").strip()
+        text = str(row.get("text") or "").rstrip()
+        raw_images = str(row.get("imatge_url") or "").strip()
 
         caption = f"{text}\n{url}".strip() if text else url
-        send_telegram(token, chat_id, caption, creds, image_url, thread_id=thread_id)
+        image_urls = parse_image_urls(raw_images)
+
+        send_telegram_post(
+            token,
+            chat_id,
+            caption,
+            creds,
+            image_urls,
+            thread_id=thread_id,
+        )
 
         raw_count = str(row.get("vegades_enviat") or "0").strip()
         count = int(raw_count) + 1 if raw_count.isdigit() else 1
@@ -171,7 +226,7 @@ def main():
             col_count = headers.index("vegades_enviat") + 1
             ws.update_cell(row_idx, col_count, count)
 
-        print(f"Enviada la fila {row_idx} ({url}).")
+        print(f"Enviada la fila {row_idx} ({url}) amb {len(image_urls)} foto(s).")
 
 
 if __name__ == "__main__":
