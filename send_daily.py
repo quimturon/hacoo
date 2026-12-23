@@ -158,7 +158,7 @@ def main():
         text = str(row.get("text") or "").strip()
         image_url = str(row.get("imatge_url") or "").strip()
 
-        caption = f"{text}\n\n{url}".strip() if text else url
+        caption = f"{text}\n{url}".strip() if text else url
         send_telegram(token, chat_id, caption, creds, image_url, thread_id=thread_id)
 
         raw_count = str(row.get("vegades_enviat") or "0").strip()
