@@ -2,7 +2,7 @@ name: Daily Telegram Post
 
 on:
   schedule:
-    - cron: "0 9 * * *"   # 10:00 CET (hivern) / 11:00 CEST (estiu)
+    - cron: "0 9 * * *"   # 10:00 CET (hivern) / 11:00 CEST (estiu) en UTC
   workflow_dispatch:        # Permet provar-ho manualment des de GitHub
 
 permissions:
@@ -26,4 +26,5 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_THREAD_ID: ${{ secrets.TELEGRAM_THREAD_ID }}
+          DAILY_LIMIT: "10"
         run: python send_daily.py

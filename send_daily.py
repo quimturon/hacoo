@@ -31,7 +31,7 @@ def get_worksheet(creds):
     return client.open_by_key(sheet_id).worksheet(WORKSHEET_NAME)
 
 
-def pick_row(rows):
+def pick_rows(rows, limit: int):
     active = []
     for idx, row in enumerate(rows, start=2):  # fila 1 = capçalera
         status = (row.get("estat") or "").strip().lower()
@@ -41,12 +41,11 @@ def pick_row(rows):
             active.append((last_sent, idx, row))
 
     if not active:
-        return None
+        return []
 
     # Prioritza les que no s'han enviat mai o fa més temps; desempat aleatori
     active.sort(key=lambda item: (item[0] != "", item[0], random.random()))
-    _, row_idx, row = active[0]
-    return row_idx, row
+    return [(idx, row) for _, idx, row in active[:limit]]
 
 
 def extract_drive_file_id(value: str):
@@ -140,37 +139,39 @@ def main():
     token = os.environ["TELEGRAM_BOT_TOKEN"]
     chat_id = os.environ["TELEGRAM_CHAT_ID"]
     thread_id = (os.environ.get("TELEGRAM_THREAD_ID") or "").strip() or None
+    limit = int((os.environ.get("DAILY_LIMIT") or "10").strip())
 
     creds = get_credentials()
     ws = get_worksheet(creds)
     rows = ws.get_all_records()
 
-    picked = pick_row(rows)
-    if not picked:
+    picked_rows = pick_rows(rows, max(1, limit))
+    if not picked_rows:
         print("No hi ha cap fila activa per enviar.")
         return
 
-    row_idx, row = picked
-    url = str(row.get("url") or "").strip()
-    text = str(row.get("text") or "").strip()
-    image_url = str(row.get("imatge_url") or "").strip()
-
-    caption = f"{text}\n\n{url}".strip() if text else url
-    send_telegram(token, chat_id, caption, creds, image_url, thread_id=thread_id)
-
     headers = ws.row_values(1)
     today = datetime.date.today().isoformat()
-    raw_count = str(row.get("vegades_enviat") or "0").strip()
-    count = int(raw_count) + 1 if raw_count.isdigit() else 1
 
-    if "ultim_enviament" in headers:
-        col_date = headers.index("ultim_enviament") + 1
-        ws.update_cell(row_idx, col_date, today)
-    if "vegades_enviat" in headers:
-        col_count = headers.index("vegades_enviat") + 1
-        ws.update_cell(row_idx, col_count, count)
+    for row_idx, row in picked_rows:
+        url = str(row.get("url") or "").strip()
+        text = str(row.get("text") or "").strip()
+        image_url = str(row.get("imatge_url") or "").strip()
 
-    print(f"Enviada la fila {row_idx} ({url}).")
+        caption = f"{text}\n\n{url}".strip() if text else url
+        send_telegram(token, chat_id, caption, creds, image_url, thread_id=thread_id)
+
+        raw_count = str(row.get("vegades_enviat") or "0").strip()
+        count = int(raw_count) + 1 if raw_count.isdigit() else 1
+
+        if "ultim_enviament" in headers:
+            col_date = headers.index("ultim_enviament") + 1
+            ws.update_cell(row_idx, col_date, today)
+        if "vegades_enviat" in headers:
+            col_count = headers.index("vegades_enviat") + 1
+            ws.update_cell(row_idx, col_count, count)
+
+        print(f"Enviada la fila {row_idx} ({url}).")
 
 
 if __name__ == "__main__":
